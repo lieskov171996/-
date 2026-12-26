@@ -1,0 +1,71 @@
+var TOKEN =
+var API = 'https://api.telegram.org/bot' + TOKEN;
+var SHEET_NAME = 'Задача 2';
+
+var EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+
+// Run this ONCE to authorize and set up the trigger
+function setupBot() {
+  UrlFetchApp.fetch(API + '/deleteWebhook');
+  ensureSheet();
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'pollUpdates') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('pollUpdates').timeBased().everyMinutes(1).create();
+  Logger.log('Bot is ready');
+}
+
+function ensureSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+    sheet.appendRow(['Date', 'Username', 'Chat ID', 'Email']);
+    sheet.getRange(1, 1, 1, 4).setFontWeight('bold');
+  }
+}
+
+function pollUpdates() {
+  var props = PropertiesService.getScriptProperties();
+  var offset = Number(props.getProperty('offset') || 0);
+  var url = API + '/getUpdates?offset=' + (offset + 1) + '&limit=10';
+  var data = JSON.parse(UrlFetchApp.fetch(url).getContentText());
+  var updates = data.result || [];
+  for (var i = 0; i < updates.length; i++) {
+    props.setProperty('offset', String(updates[i].update_id));
+    handleUpdate(updates[i]);
+  }
+}
+
+function handleUpdate(u) {
+  var msg = u.message;
+  if (!msg || !msg.text) return;
+  var match = msg.text.match(EMAIL_RE);
+  var chatId = msg.chat.id;
+  if (match) {
+    ensureSheet();
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+    var username = (msg.from && msg.from.username) ? '@' + msg.from.username : (msg.from.first_name || '');
+    sheet.appendRow([new Date(), username, chatId, match[0]]);
+    send(chatId, '✅ Saved: ' + match[0]);
+  } else {
+    send(chatId, 'Please send an email, e.g. ivan@example.com');
+  }
+}
+
+function send(chatId, text) {
+  var url = API + '/sendMessage';
+  var payload = { chat_id: String(chatId), text: text };
+  UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+}
+
+  
+
